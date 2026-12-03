@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>chessv — click the board corners</title>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#07090a;--card:#101618;--line:#1d2628;--ink:#ece7dd;--muted:#8b918c;
+  --gold:#f3c862;--emerald:#2ee6a8;--coral:#ff7a6b;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;--disp:"Space Grotesk",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--mono);font-size:14px;line-height:1.6;
+  background-image:radial-gradient(900px 600px at 10% -10%,rgba(243,200,98,.10),transparent 60%),
+                   radial-gradient(800px 700px at 100% 0%,rgba(46,230,168,.08),transparent 55%);
+  background-attachment:fixed;min-height:100vh}
+.wrap{max-width:1100px;margin:0 auto;padding:26px 20px 60px;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}}
+h1{font-family:var(--disp);font-size:clamp(22px,2.6vw,32px);letter-spacing:-.02em;margin:0 0 6px}
+h1 b{background:linear-gradient(92deg,var(--gold),#fff2cf 45%,var(--emerald));-webkit-background-clip:text;background-clip:text;color:transparent}
+p.lead{color:#b9b3a7;margin:0 0 18px;max-width:70ch}
+.panel{background:linear-gradient(170deg,#121a1c,#0b1112 70%);border:1px solid var(--line);border-radius:16px;padding:14px}
+.drop{border:2px dashed #2c393b;border-radius:14px;padding:34px 16px;text-align:center;color:var(--muted);
+  cursor:pointer;transition:border-color .18s,background .18s,transform .18s}
+.drop:hover,.drop.over{border-color:var(--gold);background:#f3c8620a;transform:translateY(-2px)}
+.stage{position:relative;display:none;border-radius:12px;overflow:hidden;background:#0a0e0f}
+.stage.on{display:block}
+.stage img{display:block;width:100%;height:auto;user-select:none;-webkit-user-drag:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.hint{font-size:12px;color:var(--muted);margin-top:8px}
+kbd{font-family:var(--mono);font-size:11px;background:#141c1e;border:1px solid #26302f;border-bottom-width:2px;
+  border-radius:5px;padding:1px 6px;color:#dfe5de}
+.btn{font-family:var(--mono);font-size:12px;color:var(--ink);cursor:pointer;background:#131a1c;border:1px solid var(--line);
+  border-radius:10px;padding:8px 12px;transition:transform .16s,border-color .16s,background .16s}
+.btn:hover{transform:translateY(-2px);border-color:#3b4a44;background:#182123}
+.btn.gold{color:#100c05;background:linear-gradient(180deg,#f8d585,#e8b647);border-color:#c99b31;font-weight:700}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+code,pre{font-family:var(--mono);font-size:12px}
+pre{background:#0a1011;border:1px solid #1a2224;border-radius:10px;padding:10px;overflow-x:auto;color:#cfd6cf;white-space:pre-wrap;word-break:break-all}
+.side h2{font-family:var(--disp);font-size:12px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted);font-weight:500;margin:0 0 8px}
+.side p{font-size:12px;color:#a7b0aa;margin:0 0 10px}
+ol{margin:0;padding-left:18px;font-size:12px;color:#a7b0aa}
+ol li{margin-bottom:6px}
+.badge{display:inline-block;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;padding:4px 9px;
+  border-radius:999px;border:1px solid #1d3b32;color:var(--emerald);background:#2ee6a80f;margin-bottom:10px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h1>Click the <b>four corners</b> of the board</h1>
+    <p class="lead">Drop a frame of your video (or run <code>python -m chessv corners your-video.mp4</code> to dump one).
+      Click the four corners of the <em>playing area</em> — the 8×8 squares, not the printed border — in any order.
+      The pipeline figures out which corner is a8 by itself.</p>
+
+    <div class="panel">
+      <div class="drop" id="drop">📁 drop a frame here, or click to choose a file</div>
+      <input type="file" id="file" accept="image/*" hidden>
+      <div class="stage" id="stage">
+        <img id="img" alt="frame">
+        <canvas id="cv"></canvas>
+      </div>
+      <div class="row">
+        <button class="btn" id="undo">↺ Undo</button>
+        <button class="btn" id="reset">✕ Reset</button>
+        <button class="btn gold" id="copy">⧉ Copy command</button>
+      </div>
+      <div class="hint" id="hint">no image yet</div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <span class="badge" id="state">waiting</span>
+      <h2>Command</h2>
+      <pre id="cmd">python -m chessv run your-video.mp4 --slug my-game</pre>
+      <h2 style="margin-top:14px">How to use it</h2>
+      <ol>
+        <li>Dump a frame: <code>python -m chessv corners video.mp4</code></li>
+        <li>Load it here and click the 4 corners.</li>
+        <li>Copy the command, paste it in a terminal.</li>
+        <li>The pipeline writes <code>games/&lt;slug&gt;/</code> and rebuilds <code>docs/</code>.</li>
+      </ol>
+      <h2 style="margin-top:14px">Notes</h2>
+      <p>Usually you don't need this: the board is found automatically from the temporal median frame
+        (pieces vanish, the checkerboard stays). This page is the manual override for odd shots —
+        board partly out of frame, heavy glare, or a non-square board.</p>
+      <p>Click order does not matter, orientation does not matter. Corners must be the corners of the
+        8×8 grid, not the printed letters.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+const stage=document.getElementById('stage'), img=document.getElementById('img'),
+      cv=document.getElementById('cv'), hint=document.getElementById('hint'),
+      cmdEl=document.getElementById('cmd'), stateEl=document.getElementById('state'),
+      drop=document.getElementById('drop'), fileInput=document.getElementById('file');
+let pts=[], fileName='your-video.mp4';
+const ctx=()=>cv.getContext('2d');
+
+function setCmd(){
+  if(pts.length!==4){
+    cmdEl.textContent = `python -m chessv run ${fileName} --slug my-game`;
+    stateEl.textContent = pts.length? `${pts.length}/4 corners` : 'waiting';
+    return;
+  }
+  const s = pts.map(p=>`${Math.round(p.x)},${Math.round(p.y)}`).join(' ');
+  cmdEl.textContent = `python -m chessv run ${fileName} --slug my-game --corners "${s}"`;
+  stateEl.textContent = 'ready';
+}
+function draw(){
+  if(!img.naturalWidth) return;
+  cv.width = img.clientWidth; cv.height = img.clientHeight;
+  const c=ctx(); c.clearRect(0,0,cv.width,cv.height);
+  const sx = cv.width/img.naturalWidth, sy = cv.height/img.naturalHeight;
+  const P = pts.map(p=>({x:p.x*sx, y:p.y*sy}));
+  if(P.length>1){
+    c.beginPath(); c.moveTo(P[0].x,P[0].y);
+    for(let i=1;i<P.length;i++) c.lineTo(P[i].x,P[i].y);
+    if(P.length===4) c.closePath();
+    c.strokeStyle='#f3c862'; c.lineWidth=2; c.stroke();
+    if(P.length===4){ c.fillStyle='rgba(243,200,98,.10)'; c.fill(); }
+  }
+  P.forEach((p,i)=>{
+    c.beginPath(); c.arc(p.x,p.y,7,0,7); c.fillStyle='#2ee6a8'; c.fill();
+    c.strokeStyle='#06231a'; c.lineWidth=2; c.stroke();
+    c.fillStyle='#06231a'; c.font='bold 9px ui-monospace,monospace'; c.textAlign='center'; c.textBaseline='middle';
+    c.fillText(String(i+1),p.x,p.y+0.5);
+  });
+  hint.textContent = pts.length<4
+    ? `clicked ${pts.length}/4 — click the corners of the 8×8 playing area`
+    : 'got all four — copy the command on the right';
+}
+cv.addEventListener('click', e=>{
+  if(!img.naturalWidth) return;
+  const r = cv.getBoundingClientRect();
+  const x = (e.clientX-r.left) * (img.naturalWidth/r.width);
+  const y = (e.clientY-r.top) * (img.naturalHeight/r.height);
+  if(pts.length>=4) pts=[];
+  pts.push({x,y});
+  draw(); setCmd();
+});
+document.getElementById('undo').onclick=()=>{pts.pop(); draw(); setCmd();};
+document.getElementById('reset').onclick=()=>{pts=[]; draw(); setCmd();};
+document.getElementById('copy').onclick=async()=>{
+  try{ await navigator.clipboard.writeText(cmdEl.textContent); document.getElementById('copy').textContent='✓ copied'; }
+  catch{ document.getElementById('copy').textContent='✗ copy failed'; }
+  setTimeout(()=>document.getElementById('copy').textContent='⧉ Copy command',1400);
+};
+function load(f){
+  if(!f) return;
+  fileName = f.name.replace(/\.(png|jpe?g|webp)$/i,'.mp4');
+  const url = URL.createObjectURL(f);
+  img.onload = ()=>{ drop.style.display='none'; stage.classList.add('on'); pts=[]; draw(); setCmd(); };
+  img.src = url;
+}
+drop.onclick=()=>fileInput.click();
+fileInput.onchange=e=>load(e.target.files[0]);
+drop.addEventListener('dragover',e=>{e.preventDefault(); drop.classList.add('over');});
+drop.addEventListener('dragleave',()=>drop.classList.remove('over'));
+drop.addEventListener('drop',e=>{e.preventDefault(); drop.classList.remove('over'); load(e.dataTransfer.files[0]);});
+window.addEventListener('resize',draw);
+setCmd();
+</script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+# per-game working files (extracted frames + feature cache); regenerate with the CLI
+games/*/work/
+# stray calibration frames
+frame-for-calibration.png
+.DS_Store

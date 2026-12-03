@@ -1,0 +1,14 @@
+{
+  "title": "chessv",
+  "headline": "Chess games, read straight off a video",
+  "blurb": "Point a phone at a board, move the pieces by hand, and get the game back: a legal PGN, a frame-by-frame viewer with the real video stills next to the reconstructed position, and a report telling you which moves the pipeline is unsure about. No special board, no sensors, no app — just a fixed camera and the rules of chess as the prior.",
+  "repo": "https://github.com/marcop96/chessv",
+  "version": "v0.1",
+  "soon": [
+    {
+      "title": "Second game",
+      "sub": "coming soon",
+      "sans": "drop the video in games/ and run one command — the site card, PGN and viewer are generated automatically"
+    }
+  ]
+}

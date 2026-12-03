@@ -1,0 +1,59 @@
+{
+  "slug": "2026-12-03-harry-potter",
+  "title": "Six moves on a Harry Potter set",
+  "date": "2026.12.03",
+  "white": "White (unknown)",
+  "black": "Black (unknown)",
+  "result": "*",
+  "source": "WhatsApp Video 2026-12-03 at 18.49.49.mp4",
+  "start_fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+  "fps": 4.0,
+  "n_frames": 207,
+  "duration": "51.9s",
+  "plies": 12,
+  "moves": 6,
+  "san": [
+    "e4",
+    "d5",
+    "f3",
+    "Nc6",
+    "Bb5",
+    "Bg4",
+    "fxg4",
+    "dxe4",
+    "Bxc6+",
+    "Qd7",
+    "Bxe4",
+    "O-O-O"
+  ],
+  "pgn": "[Event \"Six moves on a Harry Potter set\"]\n[Site \"video\"]\n[Date \"2026.12.03\"]\n[Round \"-\"]\n[White \"White (unknown)\"]\n[Black \"Black (unknown)\"]\n[Result \"*\"]\n\n1. e4 d5 2. f3 Nc6 3. Bb5 Bg4 4. fxg4 dxe4 5. Bxc6+ Qd7 6. Bxe4 O-O-O *\n",
+  "final_fen": "2kr1bnr/pppqpppp/8/8/4B1P1/8/PPPP2PP/RNBQK1NR w KQ - 1 7",
+  "mean_conf": 0.9686666666666667,
+  "corner_src": "auto: matched filter (contrast 0.40)",
+  "corners": [
+    [
+      72.1204833984375,
+      132.8056640625
+    ],
+    [
+      613.1943359375,
+      154.12045288085938
+    ],
+    [
+      591.8795166015625,
+      691.1943359375
+    ],
+    [
+      60.8056640625,
+      675.8795166015625
+    ]
+  ],
+  "orientation": "rot0",
+  "white_is_light_wood": true,
+  "thresholds": [
+    0.345,
+    98.1
+  ],
+  "n_states": 9,
+  "skipped_frames": []
+}
