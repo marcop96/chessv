@@ -16,6 +16,7 @@ import numpy as np
 
 from . import board as bd
 from . import detect, site, states as st_mod, video as vid
+from . import infer as inf
 from .infer import annotate, infer
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -30,11 +31,24 @@ def _parse_corners(text: str) -> np.ndarray:
     return bd.order_clockwise(np.array(pts))
 
 
-def _img64(warped: np.ndarray, grid, size: int = 430) -> str:
+def _still(warped: np.ndarray, grid, slug: str, frame_no: int, mode: str,
+           docs_dir: str, size: int = 430) -> str:
+    """Encode one board still.
+
+    mode="inline" -> data URI (single self-contained page)
+    mode="files"  -> written to docs/img/<slug>/<frame>.jpg, returns "@<file>"
+    """
     view = bd.display_view(warped, grid)
     view = cv2.resize(view, (size, size), interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 80])
-    return base64.b64encode(buf.tobytes()).decode()
+    ok, buf = cv2.imencode(".jpg", view, [cv2.IMWRITE_JPEG_QUALITY, 82])
+    if mode == "files":
+        d = os.path.join(docs_dir, "img", slug)
+        os.makedirs(d, exist_ok=True)
+        name = f"{frame_no:05d}.jpg"
+        with open(os.path.join(d, name), "wb") as f:
+            f.write(buf.tobytes())
+        return "@" + name
+    return "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
 def _auto_comment(info: dict) -> str:
@@ -75,7 +89,8 @@ def _pgn(moves: list[str], meta: dict) -> str:
 # ------------------------------------------------------------------ main pipeline
 def run(video_path: str | None, slug: str, *, fps: float = 4.0, corners=None,
         frames_dir: str | None = None, games_dir: str = "games", docs_dir: str = "docs",
-        config: dict | None = None, start_fen: str = START_FEN, log=print, make_site: bool = True):
+        config: dict | None = None, start_fen: str = START_FEN, log=print, make_site: bool = True,
+        width: int = 720, img_mode: str = "inline", still: int = 430):
     config = dict(config or {})
     game_dir = os.path.join(games_dir, slug)
     work = os.path.join(game_dir, "work")
@@ -90,7 +105,7 @@ def run(video_path: str | None, slug: str, *, fps: float = 4.0, corners=None,
             raise SystemExit(f"no frames in {frames_dir}")
         log(f"[1/7] using {len(frames)} frames from {frames_dir}")
     else:
-        frames = vid.extract_frames(video_path, os.path.join(work, "frames"), fps)
+        frames = vid.extract_frames(video_path, os.path.join(work, "frames"), fps, width=width)
         log(f"[1/7] {len(frames)} frames sampled at {fps} fps"
             f" (duration ≈ {vid.probe_duration(video_path):.1f}s)")
 
@@ -115,13 +130,17 @@ def run(video_path: str | None, slug: str, *, fps: float = 4.0, corners=None,
 
     # 3. per-square features ------------------------------------------------
     key = hashlib.md5(np.round(M, 2).tobytes()).hexdigest()[:8]
-    cache = os.path.join(work, f"features-{key}.npz")
+    cache = os.path.join(work, f"features2-{key}.npz")
+    warper = lambda im: bd.warp(im, M)
     if os.path.exists(cache):
         z = np.load(cache)
         pf, pv, skin = z["pf"], z["pv"], z["skin"]
-        log(f"[3/7] features loaded from cache")
+        log("[3/7] features loaded from cache")
     else:
-        pf, pv, skin = detect.features(frames, warper=lambda im: bd.warp(im, M), log=log)
+        pf1, _, _ = detect.features(frames, warper=warper, log=log)
+        tmpl = detect.empty_template(frames, warper, pf1)
+        log("  empty-board template built from the least-occupied frames of every square")
+        pf, pv, skin = detect.features(frames, warper=warper, template=tmpl, dist_thr=70.0, log=log)
         np.savez_compressed(cache, pf=pf, pv=pv, skin=skin)
         log(f"[3/7] features for {len(frames)} frames")
 
@@ -143,6 +162,7 @@ def run(video_path: str | None, slug: str, *, fps: float = 4.0, corners=None,
 
     # 5. move inference -----------------------------------------------------
     moves, per_state, final_board, skipped = infer(obs, light_is_white, start_fen=start_fen, log=log)
+    moves = inf.normalise_promotions(moves, start_fen)
     infos, board = annotate(moves, start_fen)
     log(f"[5/7] {len(infos)} plies inferred, {len(skipped)} observation(s) ignored")
 
@@ -159,7 +179,7 @@ def run(video_path: str | None, slug: str, *, fps: float = 4.0, corners=None,
     cum = 0
     mi = 0
     for (k, mvs, sc) in per_state:
-        if mvs is None:
+        if not mvs:
             continue
         for j, _mv in enumerate(mvs):
             info = infos[mi]
@@ -194,7 +214,8 @@ def run(video_path: str | None, slug: str, *, fps: float = 4.0, corners=None,
             continue
         steps[si].update(frame=best + 1, t=round((best + 0.5) / fps, 2),
                          hand=bool(skin[best].mean() > 0.02),
-                         img=_img64(bd.warp(img, M), cand["grid"]))
+                         img=_still(bd.warp(img, M), cand["grid"], slug, best + 1,
+                                    img_mode, docs_dir, still))
     last = steps[0]
     for s in steps:
         if s["img"] is None:
@@ -318,6 +339,7 @@ def build_site(games_dir: str = "games", docs_dir: str = "docs", log=print,
             "duration": meta["duration"] or "",
             "result_label": "unfinished *" if meta["result"] == "*" else meta["result"],
             "pgn_href": f"../pgn/{name}.pgn",
+            "img_base": f"../img/{name}/",
             "n_frames": meta["n_frames"],
             "badges": [(f"{meta['moves']} moves", ""), (meta["duration"] or "", ""),
                        ("unfinished *" if meta["result"] == "*" else meta["result"], " g")],
@@ -337,7 +359,10 @@ def build_site(games_dir: str = "games", docs_dir: str = "docs", log=print,
         card = _card_summary(meta, steps)
         card["href"] = f"g/{name}.html"
         mid = steps[len(steps) // 2]
-        card["img"] = mid["img"] or steps[0]["img"]
+        img = mid["img"] or steps[0]["img"]
+        if isinstance(img, str) and img.startswith("@"):
+            img = f"img/{name}/{img[1:]}"
+        card["img"] = img
         cards.append(card)
 
     for extra in site_conf.get("soon", []):
@@ -362,7 +387,11 @@ def main(argv=None):
     r = sub.add_parser("run", help="process a video end to end")
     r.add_argument("video", nargs="?", help="video file (mp4/mov/…)")
     r.add_argument("--slug", required=True, help="id used for the output folder and page")
-    r.add_argument("--fps", type=float, default=4.0)
+    r.add_argument("--fps", type=float, default=4.0, help="frames per second to sample (1-2 is plenty for long games)")
+    r.add_argument("--width", type=int, default=720, help="downscale frames to this width (use 1080 for 1080p sources)")
+    r.add_argument("--img-mode", choices=["inline", "files"], default="inline",
+                   help="embed stills in the page (inline) or write them to docs/img/ (files, better for long games)")
+    r.add_argument("--still", type=int, default=430, help="size in px of the board stills")
     r.add_argument("--corners", help='"x,y x,y x,y x,y" board corners (clockwise), optional')
     r.add_argument("--frames-dir", help="use pre-extracted frames instead of a video")
     r.add_argument("--start-fen", default=START_FEN, help="position before the video starts")
@@ -387,7 +416,8 @@ def main(argv=None):
         corners = _parse_corners(a.corners) if a.corners else None
         run(a.video, a.slug, fps=a.fps, corners=corners, frames_dir=a.frames_dir,
             games_dir=a.games_dir, docs_dir=a.docs_dir, config=cfg,
-            start_fen=a.start_fen, make_site=not a.no_site)
+            start_fen=a.start_fen, make_site=not a.no_site,
+            width=a.width, img_mode=a.img_mode, still=a.still)
     elif a.cmd == "site":
         cfg = json.load(open(a.site)) if a.site else None
         build_site(a.games_dir, a.docs_dir, site_conf=cfg)

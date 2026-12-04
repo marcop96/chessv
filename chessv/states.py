@@ -59,7 +59,7 @@ def thresholds(pf: np.ndarray, pv: np.ndarray) -> tuple[float, float]:
     return otsu(pf), otsu(pv)
 
 
-def bootstrap_thresholds(pf, pv, skin, skin_thr: float = 0.055):
+def bootstrap_thresholds(pf, pv, skin, skin_thr: float | None = None):
     """Thresholds learned from the first hand-free run only.
 
     The board at that moment is a real (mostly full) position, so the 64 values split
@@ -67,6 +67,8 @@ def bootstrap_thresholds(pf, pv, skin, skin_thr: float = 0.055):
     dragged around by the hands and by the mid-game.
     """
     T = pf.shape[0]
+    if skin_thr is None:
+        skin_thr = hand_threshold(skin)
     clean = skin.reshape(T, -1).mean(axis=1) < skin_thr
     if not clean.any():
         return thresholds(pf, pv)
@@ -75,14 +77,25 @@ def bootstrap_thresholds(pf, pv, skin, skin_thr: float = 0.055):
     while t1 + 1 < T and clean[t1 + 1]:
         t1 += 1
     run = slice(t0, t1 + 1)
-    pf_thr = split_threshold(pf[run].mean(axis=0).ravel(), lo=0.08, hi=0.75)
+    vals = pf[run].mean(axis=0).ravel()
+    pf_thr = float(np.clip(np.median(vals), 0.10, 0.55))
     occ_vals = pv[run][:, pf[run].mean(axis=0) > pf_thr]
     pv_thr = float(np.median(occ_vals)) if occ_vals.size > 40 else float(np.median(pv))
     return float(pf_thr), pv_thr
 
 
+def hand_threshold(skin: np.ndarray) -> float:
+    """Fraction of the board a hand may cover before the frame is thrown away.
+
+    Taken from the video itself: the 80th percentile of the per-frame skin fraction,
+    so a recording where a hand rests on the board most of the time is not gutted.
+    """
+    frac = skin.reshape(skin.shape[0], -1).mean(axis=1)
+    return float(np.clip(np.percentile(frac, 80), 0.04, 0.22))
+
+
 def segment(pf, pv, skin, fps: float, pf_thr: float, pv_thr: float,
-            min_frames: int = 3, skin_thr: float = 0.055, tol: float = 1.6,
+            min_frames: int = 3, skin_thr: float | None = None, tol: float = 1.6,
             color_weight: float = 0.4, log=print) -> list[Obs]:
     """Group hand-free frames into stable board states.
 
@@ -93,6 +106,8 @@ def segment(pf, pv, skin, fps: float, pf_thr: float, pv_thr: float,
     occ_all = pf > pf_thr
     light_all = pv > pv_thr
     conf = np.clip(np.abs(pf - pf_thr) / 0.18, 0, 1)
+    if skin_thr is None:
+        skin_thr = hand_threshold(skin)
     clean = skin.reshape(T, -1).mean(axis=1) < skin_thr
 
     runs: list[list[int]] = []
@@ -144,7 +159,8 @@ def segment(pf, pv, skin, fps: float, pf_thr: float, pv_thr: float,
         obs.append(Obs(i0=run[0], i1=run[-1], frame=int(mid) + 1, t=(mid + 0.5) / fps,
                        occ=occ, light=light, w=w.astype(np.float32)))
     if log:
-        log(f"  {len(obs)} stable states (from {T} frames, {int(clean.sum())} hand-free)")
+        log(f"  {len(obs)} stable states (from {T} frames, {int(clean.sum())} kept, "
+            f"hand threshold {skin_thr:.2f})")
     return obs
 
 

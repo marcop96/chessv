@@ -61,9 +61,9 @@ def _gap_moves(board: chess.Board, obs: Obs, light_is_white: bool, depth: int,
             board.push(mv)
             s, _ = _score_board(board, obs, light_is_white)
             board.pop()
-            cand.append((s, mv))
-        cand.sort(key=lambda x: -x[0])
-        for _, mv in cand[:width]:
+            cand.append((s, _move_key(mv), mv))
+        cand.sort(key=lambda x: (-x[0], x[1]))
+        for _, _k, mv in cand[:width]:
             board.push(mv)
             stack.append(mv)
             rec(level + 1)
@@ -73,6 +73,14 @@ def _gap_moves(board: chess.Board, obs: Obs, light_is_white: bool, depth: int,
     rec(0)
     results.sort(key=lambda x: -x[0])
     return results[:3]
+
+
+PROMO_ORDER = {chess.QUEEN: 0, chess.ROOK: 1, chess.BISHOP: 2, chess.KNIGHT: 3, None: 0}
+
+
+def _move_key(mv: chess.Move) -> int:
+    """Tie-break: prefer queen promotions (occupancy alone cannot tell them apart)."""
+    return PROMO_ORDER.get(mv.promotion, 0)
 
 
 def infer(obs: list[Obs], light_is_white: bool, start_fen: str = START_FEN,
@@ -111,13 +119,32 @@ def infer(obs: list[Obs], light_is_white: bool, start_fen: str = START_FEN,
     per_state = []
     skipped = set()
     for k, mvs, sc in best["path"]:
-        if mvs is None:
+        if not mvs:
             skipped.add(k)
             per_state.append((k, None, None))
         else:
             moves.extend(mvs)
             per_state.append((k, mvs, sc))
     return moves, per_state, best["board"], skipped
+
+
+def normalise_promotions(moves: list[chess.Move], start_fen: str = START_FEN) -> list[chess.Move]:
+    """Occupancy cannot tell which piece a pawn promoted to — assume a queen.
+
+    A queen can always make the moves a rook/bishop/knight could make from that square,
+    so replacing the piece keeps the rest of the game legal (verified by replay).
+    """
+    out = []
+    for mv in moves:
+        if mv.promotion and mv.promotion != chess.QUEEN:
+            mv = chess.Move(mv.from_square, mv.to_square, promotion=chess.QUEEN)
+        out.append(mv)
+    b = chess.Board(start_fen)
+    for mv in out:
+        if mv not in b.legal_moves:
+            return moves          # something else would break: keep the original
+        b.push(mv)
+    return out
 
 
 def annotate(moves: list[chess.Move], start_fen: str = START_FEN):

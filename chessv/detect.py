@@ -38,22 +38,64 @@ def otsu(values: np.ndarray) -> float:
     return float(t) * max(v.max(), 1e-6) / 255.0
 
 
-def frame_features(img: np.ndarray, dist_thr: float = 45.0):
-    """Return (pf, pv, skinfrac) for one rectified frame, each N x N."""
+def empty_template(frames: list[str], warper, pf: np.ndarray, samples: int = 900,
+                   frac: float = 0.15):
+    """Per-pixel picture of the *empty* board, built from the video itself.
+
+    For every square we average the frames in which that square looks least occupied
+    (lowest pass-1 `pf`). This kills the two things that break a global colour model:
+    the illumination gradient across the board, and squares whose colour is close to
+    the colour of the piece standing on them.
+    """
+    T = pf.shape[0]
+    idx = np.unique(np.linspace(0, T - 1, min(samples, T)).astype(int))
+    k = max(3, int(frac * T))
+    chosen = {c: set(np.argsort(pf[:, c[0], c[1]])[:k].tolist())
+              for c in [(i, j) for i in range(N) for j in range(N)]}
+    accV = np.zeros((N, SQ, N, SQ), np.float32)
+    accS = np.zeros_like(accV)
+    cnt = np.zeros((N, N), np.float32)
+    for t in idx:
+        img = warper(cv2.imread(frames[t]))
+        hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+        V = hsv[:, :, 2].astype(np.float32)
+        S = hsv[:, :, 1].astype(np.float32)
+        for i in range(N):
+            for j in range(N):
+                if t in chosen[(i, j)]:
+                    accV[i, :, j, :] += V[i * SQ:(i + 1) * SQ, j * SQ:(j + 1) * SQ]
+                    accS[i, :, j, :] += S[i * SQ:(i + 1) * SQ, j * SQ:(j + 1) * SQ]
+                    cnt[i, j] += 1
+    cnt = np.maximum(cnt, 1)[:, None, :, None]
+    Vt = (accV / cnt).reshape(W, W)
+    St = (accS / cnt).reshape(W, W)
+    return Vt, St
+
+
+def frame_features(img: np.ndarray, dist_thr: float = 45.0, template=None):
+    """Return (pf, pv, skinfrac) for one rectified frame, each N x N.
+
+    With `template` (the empty board) the deviation is per pixel; without it the
+    classic two-colour-per-parity model is used.
+    """
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     H = hsv[:, :, 0]
     S = hsv[:, :, 1].astype(np.float32)
     V = hsv[:, :, 2].astype(np.float32)
 
-    sub = slice(None, None, 3)
-    Vl = _mode(V[LIGHT_MASK][sub], 110, 256)
-    Sl = _mode(S[LIGHT_MASK][sub], 10, 160)
-    Vd = _mode(V[DARK_MASK][sub], 20, 160)
-    Sd = _mode(S[DARK_MASK][sub], 0, 120)
-
-    v0 = np.where(LIGHT_MASK, Vl, Vd)
-    s0 = np.where(LIGHT_MASK, Sl, Sd)
-    dist = np.abs(V - v0) / 2.0 + np.abs(S - s0)
+    if template is not None:
+        Vt, St = template
+        # V is discounted: a shadow moves V but leaves S alone, a piece changes S a lot
+        dist = np.abs(V - Vt) * 0.5 + np.abs(S - St)
+    else:
+        sub = slice(None, None, 3)
+        Vl = _mode(V[LIGHT_MASK][sub], 110, 256)
+        Sl = _mode(S[LIGHT_MASK][sub], 10, 160)
+        Vd = _mode(V[DARK_MASK][sub], 20, 160)
+        Sd = _mode(S[DARK_MASK][sub], 0, 120)
+        v0 = np.where(LIGHT_MASK, Vl, Vd)
+        s0 = np.where(LIGHT_MASK, Sl, Sd)
+        dist = np.abs(V - v0) / 2.0 + np.abs(S - s0)
     m = dist > dist_thr
 
     blocks = m.reshape(N, SQ, N, SQ)
@@ -69,7 +111,7 @@ def frame_features(img: np.ndarray, dist_thr: float = 45.0):
 
 
 def features(frames: list[str], Ms: list[np.ndarray] | None = None, dist_thr: float = 45.0,
-             warper=None, log=print):
+             warper=None, template=None, log=print):
     """Feature tensors (T, N, N) for a list of frames (already rectified or via `warper`)."""
     T = len(frames)
     pf = np.zeros((T, N, N), np.float32)
@@ -81,7 +123,7 @@ def features(frames: list[str], Ms: list[np.ndarray] | None = None, dist_thr: fl
             continue
         if warper is not None:
             img = warper(img)
-        pf[t], pv[t], skin[t] = frame_features(img, dist_thr)
+        pf[t], pv[t], skin[t] = frame_features(img, dist_thr, template)
         if log and t and t % 50 == 0:
             log(f"  features {t}/{T}")
     return pf, pv, skin

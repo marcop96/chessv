@@ -15,9 +15,9 @@ rules of chess used as the prior.
 
 ---
 
-## The demo game
+## The two demo games
 
-Recorded on a Harry Potter themed set, 52 seconds, top-down phone video, pieces moved by hand:
+**Game 1 — 52 seconds, 6 moves** (Harry Potter set, top-down phone video, pieces moved by hand):
 
 ```
 1. e4 d5 2. f3 Nc6 3. Bb5 Bg4 4. fxg4 dxe4 5. Bxc6+ Qd7 6. Bxe4 O-O-O *
@@ -26,6 +26,22 @@ Recorded on a Harry Potter themed set, 52 seconds, top-down phone video, pieces 
 The pipeline found the board by itself, worked out which corner is a8, and inferred all
 12 plies. Replaying the PGN reproduces the final frame exactly — 28 pieces, same squares.
 The video ends after Black castles, so the result is `*`.
+
+**Game 2 — 41 minutes, 51 moves** (same set, 1080p, 15+15 clock):
+
+```
+1. e4 c6 2. c3 d5 3. d4 Bf5 4. Na3 dxe4 5. Qd2 Nf6 6. h4 Nbd7 7. g3 Be6 8. Nc2 c5
+... 51. Kd2 Bxg3 *
+```
+
+2 490 frames sampled at 1 fps, 158 stable states, 77 of them used to pin the moves and 25
+plies filled in across gaps the players' hands created. Mean per-position match 94%, and
+exactly one ply below 85% — flagged in the viewer. The source video (6.1 GB) is not in the
+repo; everything the site needs is in `games/full-game/` and `docs/`.
+
+A detail worth keeping: the last black pawn promotes, and occupancy alone cannot say to
+what — the search returned **Bishop**, because the very next move `49.Ke1` is only legal if
+the piece on g1 does *not* attack e1. A queen or a rook there would be a rook-check.
 
 What the viewer gives you for free: the reconstructed board next to the real video still,
 per-move match confidence, the frames the pipeline decided were unreadable, the extracted
@@ -44,7 +60,7 @@ video ──► frames ──► find board ──► per-square signals ──�
 |---|---|---|
 | 1. sample | `chessv/video.py` | `ffmpeg` → 4 frames/s at 720 px (52 s video → 207 frames) |
 | 2. find the board | `chessv/board.py` | temporal **median frame** (pieces and hands move, so they vanish and leave a clean board) → matched-filter sweep for the 8×8 checkerboard → coordinate-descent polish on the parity contrast. Falls back to a grid sweep, and `calibrate.html` covers the rest |
-| 3. per-square signals | `chessv/detect.py` | two vectorised numbers per square per frame: `pf` = fraction of pixels that differ from the colour of an empty square (**occupancy**), `pv` = brightness of those pixels (**light vs dark wood**). Base colours are re-estimated per frame, so exposure drift doesn't matter |
+| 3. per-square signals | `chessv/detect.py` | two vectorised numbers per square per frame: `pf` = fraction of pixels that differ from the **empty board** (**occupancy**), `pv` = brightness of those pixels (**light vs dark wood**). The empty board is not assumed: a first pass builds a per-pixel template of it from the frames in which each square looks least occupied, which removes the illumination gradient and squares whose colour is close to the piece standing on them. `V` is discounted in the deviation because a shadow moves `V` but leaves saturation alone |
 | 4. stable states | `chessv/states.py` | frames with a hand over the board are dropped; the rest are grouped into positions with a weighted Hamming distance, so one cell flickering at the threshold doesn't split a state. Thresholds **and** the board orientation are calibrated against the starting position: the 8 possible square-namings are scored against the standard array, and the 180° twin — which scores identically — is resolved by looking at which side actually moves first |
 | 5. infer moves | `chessv/infer.py` | beam search over *legal moves only*, scored by how well the resulting position matches the observation (weighted so uncertain cells barely count). Gaps of up to 3 plies are allowed with a small penalty, and an observation can be skipped entirely when it can't be explained (a piece being carried mid-air) |
 | 6. output | `chessv/cli.py` | `game.pgn`, `meta.json`, `report.md`, `steps.json` |
@@ -166,8 +182,13 @@ title/players/comments.
   hardest case for occupancy-only tracking.
 - **No piece-type classification.** Only occupancy + piece colour are measured; the piece
   types come out of the legal-move search. It's cheaper and much more robust to lighting,
-  but it means two different legal moves that match the board equally well are decided by
-  the search order — those are exactly the plies flagged with a low match score.
+  but two different legal moves that match the board equally well are decided by the search
+  order — those are the plies flagged with a low match score. Promotions are the extreme
+  case: the search picks the piece whose presence keeps the continuation legal, and the
+  site reports what it chose.
+- **Long games need a lower frame rate.** 4 fps is right for a 1-minute clip; for a
+  40-minute game use `--fps 1` (still 1 frame every second, but 2 490 frames instead of
+  10 000) and `--img-mode files` so the page doesn't carry twenty megabytes of base64.
 
 ## Repo layout
 

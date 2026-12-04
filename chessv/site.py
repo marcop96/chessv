@@ -186,6 +186,8 @@ def _html(title: str, body: str, extra_css: str = "", extra_js: str = "") -> str
 GAME_JS = """
 const STATES = __DATA__;
 const PLYMAP = __PLYMAP__;
+const IMGBASE = __IMGBASE__;
+const imgSrc = u => (typeof u === 'string' && u.charAt(0) === '@') ? IMGBASE + u.slice(1) : u;
 const PLYP = PLYMAP.length - 1;
 const PGN = __PGN__;
 const GLYPH = {p:'♟',n:'♞',b:'♝',r:'♜',q:'♛',k:'♚'};
@@ -213,7 +215,7 @@ function render(i,animate){
     const ch=pos[sq];
     if(ch){const p=document.createElement('span');p.className='pc '+(ch===ch.toUpperCase()?'w':'b');
       p.textContent=GLYPH[ch.toLowerCase()];if(animate&&sq===s.to)p.classList.add('pop');el.appendChild(p);}}
-  document.getElementById('frame').src='data:image/jpeg;base64,'+s.img;
+  document.getElementById('frame').src=imgSrc(s.img);
   document.getElementById('frN').textContent=s.frame;
   document.getElementById('frT').textContent=s.t.toFixed(2);
   document.getElementById('handNote').hidden=!s.hand;
@@ -250,7 +252,7 @@ function go(i,animate){idx=Math.max(0,Math.min(LAST,i));render(idx,animate!==fal
   t.appendChild(tr);}})();
 (function(){const strip=document.getElementById('strip');
  STATES.forEach((s,i)=>{const d=document.createElement('button');d.className='thumb';
-  d.title=(i?s.san:'start');d.innerHTML='<img src="data:image/jpeg;base64,'+s.img+'" alt=""><span>'+(i?s.san:'start')+'</span>'+(s.hand?'<i class="hb"></i>':'');
+  d.title=(i?s.san:'start');d.innerHTML='<img loading="lazy" src="'+imgSrc(s.img)+'" alt=""><span>'+(i?s.san:'start')+'</span>'+(s.hand?'<i class="hb"></i>':'');
   d.addEventListener('click',()=>{stop();go(i);});strip.appendChild(d);});})();
 function stop(){if(timer){clearInterval(timer);timer=null;document.getElementById('play').textContent='▶ Play';}}
 function play(){if(timer){stop();return;}if(idx>=LAST)go(0,false);
@@ -361,6 +363,7 @@ def render_game(meta: dict, states: list[dict], pgn: str, out_path: str, back_hr
             plymap[p] = i
     js = (GAME_JS.replace("__DATA__", data)
                  .replace("__PLYMAP__", json.dumps(plymap))
+                 .replace("__IMGBASE__", json.dumps(meta.get("img_base", "")))
                  .replace("__PGN__", json.dumps(pgn)))
     html = _html(meta.get("page_title", "chess from video"), body, extra_js=js)
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
