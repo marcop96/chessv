@@ -382,9 +382,11 @@ def render_index(site: dict, games: list[dict], out_path: str):
   <div class="sans">{g.get('sans','video not uploaded yet')}</div>
   <div class="row"><span class="badge v">coming soon</span></div></div></a>""")
             continue
+        thumb = g['img'] if str(g['img']).startswith(("data:", "img/", "http")) \
+            else "data:image/jpeg;base64," + str(g['img'])
         cards.append(f"""
 <a class="gcard" href="{g['href']}">
-  <div class="thumbwrap"><img src="data:image/jpeg;base64,{g['img']}" alt=""></div>
+  <div class="thumbwrap"><img loading="lazy" src="{thumb}" alt=""></div>
   <div class="body">
     <h3>{g['title']}</h3>
     <div class="sub">{g.get('sub','')}</div>
